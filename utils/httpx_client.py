@@ -1,0 +1,634 @@
+"""
+Shared httpx client module with connection pooling support for all broker APIs
+with automatic protocol negotiation (HTTP/2 when available, HTTP/1.1 fallback)
+"""
+
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any, Optional
+
+import httpx
+
+from utils.lazy import LazyInit
+from utils.logging import get_logger
+
+# Set up logging
+logger = get_logger(__name__)
+
+#: Seconds a request may wait for a free connection when all 100 are in use,
+#: under the gthread worker only. Waiting happens before a byte is sent, so
+#: giving up cannot duplicate an order; it turns pool saturation into a prompt
+#: error instead of a two-minute hang on one of a fixed number of threads.
+#: Under eventlet and the dev server the pool wait keeps the overall timeout.
+GTHREAD_POOL_TIMEOUT_SECONDS = 10.0
+
+REQUEST_TIMEOUT_SECONDS = 120.0
+
+#: Shown when an order was sent but the broker's reply never arrived.
+UNANSWERED_ORDER_MESSAGE = (
+    "The connection to the broker dropped after the order was sent, so it may "
+    "have been placed. Check the order book before placing it again."
+)
+
+# A read can simply be sent again: it changes nothing at the broker, and the
+# connection that failed has been dropped, so the second try opens a new one.
+# Timeouts are left out, since retrying one would double an already long wait.
+_RETRYABLE_READ_ERRORS = (httpx.NetworkError, httpx.RemoteProtocolError)
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_PROXY_CHALLENGE_SUFFIXES = (
+    ".zscloud.net",
+    ".zscaler.net",
+    ".zscalerone.net",
+    ".zscalertwo.net",
+    ".zscalerthree.net",
+    ".zscloud.io",
+)
+_MAX_PROXY_HANDSHAKE_HOPS = 4
+_PROXY_REAUTH_MESSAGE = (
+    "Corporate proxy (Zscaler) intercepted the broker connection for session "
+    "authentication. Open any external HTTPS site in your browser (or click "
+    "Re-authenticate in Zscaler Client Connector), then try again."
+)
+
+# Raised before the request left OpenAlgo, so the broker never saw it. Any
+# other transport error on a write means it may have arrived.
+_NOT_SENT_ERRORS = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.LocalProtocolError,
+    httpx.UnsupportedProtocol,
+    httpx.ProxyError,
+)
+
+# Writes sent but never answered, for the code that is watching this thread.
+# threading.local is per greenlet under eventlet and per thread otherwise,
+# which is the unit a broker call runs in under every worker.
+_watch = threading.local()
+
+
+@contextmanager
+def watch_for_unanswered_writes():
+    """Collect writes made in this thread whose response was lost.
+
+    A non-empty list after a failed order means the order may have reached the
+    broker (issues #2067, #2293): on Windows a read on the shared HTTP/2
+    connection can fail with WinError 10035 after the broker accepted it.
+    Brokers handle that error in different ways, some returning an error
+    response and some raising, so the service layer asks here instead.
+
+    Yields:
+        list[str]: "METHOD host" for each write sent and not answered.
+    """
+    previous = getattr(_watch, "lost", None)
+    lost: list[str] = []
+    _watch.lost = lost
+    try:
+        yield lost
+    finally:
+        _watch.lost = previous
+
+
+#: Phrases brokers put in the body when they refuse a token, matched in lower
+#: case. Many answer a dead token with HTTP 200 or 400 and one of these, as the
+#: plugins handle them: Noren "Session Expired :  Invalid Session Key", Dhan
+#: "Invalid_Authentication", the XTS brokers "Invalid Token".
+_REFUSED_TOKEN_PHRASES = (
+    "tokenexception",
+    "invalid_token",
+    "invalid token",
+    "token expired",
+    "session expired",
+    "invalid session",
+    "invalid access token",
+    "invalid_authentication",
+)
+#: HTTP statuses that refuse a token whatever the body says.
+_REFUSED_TOKEN_STATUSES = frozenset({401, 440})
+_REFUSED_TOKEN_BODY_LIMIT = 64 * 1024
+
+
+@contextmanager
+def watch_for_refused_token() -> Iterator[list[str]]:
+    """Collect broker answers in this thread that refuse the token sent.
+
+    For a caller that must tell a token the broker refused from a check that
+    failed for another reason (a timeout, a rate limit, an outage): the broker
+    plugins turn both into the same empty or error result. Only an HTTP 401 or
+    440, or a body naming the token or session as invalid or expired, counts.
+    A 429, a 5xx and a transport error never do. Outside a watch the response
+    hook reads nothing, so every other request is untouched.
+
+    Yields:
+        list[str]: "host: reason" for each refusal seen.
+    """
+    previous = getattr(_watch, "refused", None)
+    refused: list[str] = []
+    _watch.refused = refused
+    try:
+        yield refused
+    finally:
+        _watch.refused = previous
+
+
+class _ReplayStream(httpx.SyncByteStream):
+    """A body whose first chunks were already read: replays them, then the rest."""
+
+    def __init__(
+        self, head: list[bytes], rest: Iterator[bytes], inner: httpx.SyncByteStream
+    ) -> None:
+        self._head = head
+        self._rest = rest
+        self._inner = inner
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self._head
+        yield from self._rest
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+def _leading_body(response: httpx.Response) -> bytes | None:
+    """The first bytes of a reply, read without taking them from its caller.
+
+    Only the start of an unencoded body is read, up to the limit, and the
+    response keeps replaying everything that was read, so memory is bounded
+    whatever the length (chunked and HTTP/2 replies declare none) and the
+    plugin still reads the whole body. An encoded body cannot be scanned
+    without decoding all of it, so it is read only when it declares a size
+    within the limit; otherwise it is left alone and is not a refusal.
+    A transport error while reading propagates as it would from send().
+    """
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        try:
+            declared = int(response.headers.get("content-length", ""))
+        except ValueError:
+            return None
+        return response.read() if declared <= _REFUSED_TOKEN_BODY_LIMIT else None
+    stream = response.stream
+    if not isinstance(stream, httpx.SyncByteStream):
+        return None
+    rest = iter(stream)
+    head: list[bytes] = []
+    size = 0
+    for chunk in rest:
+        head.append(chunk)
+        size += len(chunk)
+        if size >= _REFUSED_TOKEN_BODY_LIMIT:
+            break
+    response.stream = _ReplayStream(head, rest, stream)
+    return b"".join(head)[:_REFUSED_TOKEN_BODY_LIMIT]
+
+
+def _refused_token_reason(response: httpx.Response) -> str | None:
+    """Why ``response`` refuses the token it was sent with, or None."""
+    status = response.status_code
+    if status in _REFUSED_TOKEN_STATUSES:
+        return f"status {status}"
+    if status == 429 or status >= 500:
+        return None
+    body = _leading_body(response)
+    if body is None:
+        return None
+    body = body.decode("utf-8", errors="replace").lower()
+    for phrase in _REFUSED_TOKEN_PHRASES:
+        if phrase in body:
+            return phrase
+    return None
+
+
+def _note_refused_token(response: httpx.Response) -> None:
+    """Response hook: record a token refusal for a watch in this thread."""
+    refused = getattr(_watch, "refused", None)
+    if refused is None:
+        return
+    reason = _refused_token_reason(response)
+    if reason is not None:
+        refused.append(f"{response.request.url.host}: {reason}")
+
+
+def request_may_have_been_sent(error: httpx.TransportError) -> bool:
+    """Whether a failed write may have reached its remote endpoint."""
+    return not isinstance(error, _NOT_SENT_ERRORS)
+
+
+class _BrokerTransport(httpx.HTTPTransport):
+    """Retries a broken read once, and records a broken write instead."""
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return super().handle_request(request)
+        except _RETRYABLE_READ_ERRORS as e:
+            if request.method not in _READ_METHODS:
+                self._record_unanswered(request, e)
+                raise
+            logger.warning(f"{request.method} to {request.url.host} failed ({e}), retrying once")
+            return super().handle_request(request)
+        except httpx.TransportError as e:
+            if request.method not in _READ_METHODS:
+                self._record_unanswered(request, e)
+            raise
+
+    @staticmethod
+    def _record_unanswered(request: httpx.Request, error: Exception) -> None:
+        if isinstance(error, httpx.TransportError) and not request_may_have_been_sent(error):
+            return
+        logger.error(f"{request.method} to {request.url.host} sent but not answered: {error}")
+        lost = getattr(_watch, "lost", None)
+        if lost is not None:
+            lost.append(f"{request.method} {request.url.host}")
+
+
+def _is_proxy_challenge_host(host: str | None) -> bool:
+    if not host:
+        return False
+    lowered = host.lower().rstrip(".")
+    return any(
+        lowered == suffix.lstrip(".") or lowered.endswith(suffix)
+        for suffix in _PROXY_CHALLENGE_SUFFIXES
+    )
+
+
+def _proxy_challenge_location(request: httpx.Request, response: httpx.Response) -> httpx.URL | None:
+    if response.status_code not in _REDIRECT_STATUSES:
+        return None
+    location = response.headers.get("location")
+    if not location:
+        return None
+    target = request.url.join(location)
+    if target.scheme != "https" or not _is_proxy_challenge_host(target.host):
+        return None
+    return target
+
+
+def _classify_handshake_hop(hop: httpx.URL, orig_url: httpx.URL) -> str:
+    if hop.scheme != "https":
+        return "abort"
+    if _is_proxy_challenge_host(hop.host):
+        return "follow"
+    if hop.host == orig_url.host:
+        raw_path = hop.raw_path.decode("ascii", errors="ignore")
+        return "follow" if "_sm_" in raw_path else "ready"
+    return "abort"
+
+
+def _walk_proxy_cookie_handshake(
+    client: httpx.Client, orig_url: httpx.URL, first_hop: httpx.URL
+) -> bool:
+    current = first_hop
+    for _ in range(_MAX_PROXY_HANDSHAKE_HOPS):
+        action = _classify_handshake_hop(current, orig_url)
+        if action == "ready":
+            return True
+        if action == "abort":
+            return False
+        probe = client.build_request("GET", current, headers={"Accept": "*/*"})
+        hop_resp = httpx.Client.send(client, probe, follow_redirects=False)
+        next_loc = hop_resp.headers.get("location")
+        status = hop_resp.status_code
+        hop_resp.close()
+        if status not in _REDIRECT_STATUSES or not next_loc:
+            return False
+        current = current.join(next_loc)
+    return _classify_handshake_hop(current, orig_url) == "ready"
+
+
+def _rebuild_with_cookies(client: httpx.Client, request: httpx.Request) -> httpx.Request:
+    clean_headers = [
+        (k, v) for k, v in request.headers.raw if k.lower() not in (b"cookie", b"host")
+    ]
+    return client.build_request(request.method, request.url, headers=clean_headers)
+
+
+class _BrokerClient(httpx.Client):
+    """HTTPX client using the broker transport while retaining env proxy mounts."""
+
+    def send(self, request: httpx.Request, *args: Any, **kwargs: Any) -> httpx.Response:
+        response = super().send(request, *args, **kwargs)
+        first_hop = _proxy_challenge_location(request, response)
+        if first_hop is None:
+            return response
+
+        response.close()
+        if request.method in _READ_METHODS and _walk_proxy_cookie_handshake(
+            self, request.url, first_hop
+        ):
+            logger.info(f"Completed corporate proxy cookie handshake for {request.url.host}")
+            retry_req = _rebuild_with_cookies(self, request)
+            retry_resp = super().send(retry_req, *args, **kwargs)
+            if _proxy_challenge_location(retry_req, retry_resp) is None:
+                return retry_resp
+            retry_resp.close()
+
+        logger.warning(f"Corporate proxy intercepted {request.method} to {request.url.host}")
+        raise httpx.ProxyError(_PROXY_REAUTH_MESSAGE, request=request)
+
+    def _init_transport(
+        self,
+        verify=True,
+        cert=None,
+        trust_env=True,
+        http1=True,
+        http2=False,
+        limits=httpx.Limits(),
+        transport=None,
+    ):
+        if transport is not None:
+            return transport
+        return _BrokerTransport(
+            verify=verify,
+            cert=cert,
+            trust_env=trust_env,
+            http1=http1,
+            http2=http2,
+            limits=limits,
+        )
+
+    def _init_proxy_transport(
+        self,
+        proxy,
+        verify=True,
+        cert=None,
+        trust_env=True,
+        http1=True,
+        http2=False,
+        limits=httpx.Limits(),
+    ):
+        return _BrokerTransport(
+            verify=verify,
+            cert=cert,
+            trust_env=trust_env,
+            http1=http1,
+            http2=http2,
+            limits=limits,
+            proxy=proxy,
+        )
+
+
+def _build_client() -> httpx.Client:
+    client = _create_http_client()
+    logger.debug(
+        "Created HTTP client with automatic protocol negotiation (HTTP/2 preferred, HTTP/1.1 fallback)"
+    )
+    return client
+
+
+# Global httpx client for connection pooling, built once by exactly one caller.
+# Two cold threads used to be able to build one each, and the loser's pool was
+# discarded without being closed.
+_client = LazyInit(_build_client, name="httpx-client")
+
+
+def get_httpx_client() -> httpx.Client:
+    """
+    Returns an HTTP client with automatic protocol negotiation.
+    The client will use HTTP/2 when the server supports it,
+    otherwise automatically falls back to HTTP/1.1.
+
+    Returns:
+        httpx.Client: A configured HTTP client with protocol auto-negotiation
+    """
+    return _client.get()
+
+
+def get_pool_stats() -> dict | None:
+    """Best-effort view of the shared connection pool, for diagnostics.
+
+    Reads httpx's private transport attributes, each guarded, so a release
+    that renames one costs that figure and nothing else.
+
+    Returns:
+        ``{"connections", "idle", "max_connections"}``, or None before the
+        client exists.
+    """
+    client = _client.peek()
+    if client is None:
+        return None
+    stats: dict = {"connections": None, "idle": None, "max_connections": 100}
+    try:
+        pool = client._transport._pool
+        connections = list(pool.connections)
+        stats["connections"] = len(connections)
+        stats["idle"] = sum(1 for c in connections if c.is_idle())
+    except Exception:
+        pass
+    return stats
+
+
+def request(method: str, url: str, **kwargs) -> httpx.Response:
+    """
+    Make an HTTP request using the shared client with automatic protocol negotiation.
+
+    Args:
+        method: HTTP method (GET, POST, etc.)
+        url: URL to request
+        **kwargs: Additional arguments to pass to the request
+
+    Returns:
+        httpx.Response: The HTTP response
+
+    Raises:
+        httpx.HTTPError: If the request fails
+    """
+    import time
+
+    from flask import g
+
+    client = get_httpx_client()
+
+    # Track actual broker API call time for latency monitoring
+    broker_api_start = time.time()
+    response = client.request(method, url, **kwargs)
+    broker_api_end = time.time()
+
+    # Store broker API time in Flask's g object for latency tracking
+    if hasattr(g, "latency_tracker"):
+        broker_api_time_ms = (broker_api_end - broker_api_start) * 1000
+        g.broker_api_time = broker_api_time_ms
+        logger.debug(f"Broker API call took {broker_api_time_ms:.2f}ms")
+
+    # Log the actual HTTP version used (info level for visibility)
+    if response.http_version:
+        logger.info(f"Request used {response.http_version} - URL: {url[:50]}...")
+
+    return response
+
+
+# Shortcut methods for common HTTP methods
+def get(url: str, **kwargs) -> httpx.Response:
+    """
+    Send a GET request.
+
+    Args:
+        url (str): The URL to send the GET request to.
+        **kwargs: Additional arguments passed to the underlying request method.
+
+    Returns:
+        httpx.Response: The HTTP response from the server.
+    """
+    return request("GET", url, **kwargs)
+
+
+def post(url: str, **kwargs) -> httpx.Response:
+    """
+    Send a POST request.
+
+    Args:
+        url (str): The URL to send the POST request to.
+        **kwargs: Additional arguments passed to the underlying request method.
+
+    Returns:
+        httpx.Response: The HTTP response from the server.
+    """
+    return request("POST", url, **kwargs)
+
+
+def put(url: str, **kwargs) -> httpx.Response:
+    """
+    Send a PUT request.
+
+    Args:
+        url (str): The URL to send the PUT request to.
+        **kwargs: Additional arguments passed to the underlying request method.
+
+    Returns:
+        httpx.Response: The HTTP response from the server.
+    """
+    return request("PUT", url, **kwargs)
+
+
+def delete(url: str, **kwargs) -> httpx.Response:
+    """
+    Send a DELETE request.
+
+    Args:
+        url (str): The URL to send the DELETE request to.
+        **kwargs: Additional arguments passed to the underlying request method.
+
+    Returns:
+        httpx.Response: The HTTP response from the server.
+    """
+    return request("DELETE", url, **kwargs)
+
+
+def _create_http_client() -> httpx.Client:
+    """
+    Create a new HTTP client with automatic protocol negotiation and latency tracking.
+    Enables both HTTP/2 and HTTP/1.1, letting httpx choose the best protocol.
+
+    Returns:
+        httpx.Client: A configured HTTP client with protocol auto-negotiation and timing hooks
+    """
+    import os
+    import time
+
+    from flask import g
+
+    # Event hooks for tracking broker API timing
+    def log_request(request):
+        """Hook called before request is sent"""
+        request.extensions["start_time"] = time.time()
+        from utils.url_redaction import redact_url_credentials
+
+        logger.debug(f"Starting request to {redact_url_credentials(request.url)}")
+
+    def log_response(response):
+        """Hook called after response is received"""
+        try:
+            start_time = response.request.extensions.get("start_time")
+            if start_time:
+                duration_ms = (time.time() - start_time) * 1000
+
+                # Store broker API time in Flask's g object for latency tracking
+                try:
+                    from flask import has_request_context
+
+                    if has_request_context() and hasattr(g, "latency_tracker"):
+                        g.broker_api_time = duration_ms
+                        logger.debug(f"Broker API call took {duration_ms:.2f}ms")
+                except (RuntimeError, AttributeError):
+                    # Not in Flask request context or g not available
+                    pass
+
+                logger.debug(f"Request completed in {duration_ms:.2f}ms")
+        except Exception as e:
+            logger.exception(f"Error in response hook: {e}")
+
+    try:
+        # Detect if running in standalone mode (Docker/production) vs integrated mode (local dev)
+        # In standalone mode, disable HTTP/2 to avoid protocol negotiation issues
+        app_mode = os.environ.get("APP_MODE", "integrated").strip().strip("'\"")
+        is_standalone = app_mode == "standalone"
+
+        # Disable HTTP/2 in standalone/Docker environments to avoid protocol negotiation issues
+        http2_enabled = not is_standalone
+
+        from utils.runtime import gthread_active
+
+        # Increased timeout for large historical data requests. The pool wait
+        # is bounded separately under gthread; see GTHREAD_POOL_TIMEOUT_SECONDS.
+        if gthread_active():
+            timeout = httpx.Timeout(REQUEST_TIMEOUT_SECONDS, pool=GTHREAD_POOL_TIMEOUT_SECONDS)
+        else:
+            timeout = REQUEST_TIMEOUT_SECONDS
+
+        limits = httpx.Limits(
+            max_keepalive_connections=40,  # Increased from 20 for multi-strategy environments
+            max_connections=100,  # Increased from 50 for 10+ concurrent strategies
+            keepalive_expiry=30.0,  # Reduced from 120s to recycle stale connections faster
+        )
+
+        from utils.system_ca_bundle import configure_windows_ca_bundle
+
+        configure_windows_ca_bundle()
+
+        client = _BrokerClient(
+            http2=http2_enabled,  # Disable HTTP/2 in standalone mode, enable in integrated mode
+            http1=True,  # Always enable HTTP/1.1 for compatibility
+            timeout=timeout,
+            limits=limits,
+            # Add verify parameter to handle SSL/TLS issues in standalone mode
+            verify=True,  # Can be set to False for debugging SSL issues (not recommended for production)
+            # Add event hooks for latency tracking
+            event_hooks={
+                "request": [log_request],
+                "response": [log_response, _note_refused_token],
+            },
+        )
+
+        if is_standalone:
+            logger.debug("Running in standalone mode - HTTP/2 disabled for compatibility")
+        else:
+            logger.debug("Running in integrated mode - HTTP/2 enabled for optimal performance")
+
+        return client
+
+    except Exception as e:
+        logger.exception(f"Failed to create HTTP client: {e}")
+        raise
+
+
+def cleanup_httpx_client() -> None:
+    """
+    Closes the global httpx client and releases its resources.
+
+    Should be called when the application is shutting down to prevent
+    resource leaks.
+
+    Returns:
+        None
+    """
+    closed = []
+
+    def _close(client: httpx.Client) -> None:
+        client.close()
+        closed.append(True)
+
+    # Under the same lock as creation, so no caller is handed the client while
+    # it is being closed.
+    _client.reset(close=_close)
+    if closed:
+        logger.info("Closed HTTP client")

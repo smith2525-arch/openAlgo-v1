@@ -1,0 +1,47 @@
+{
+  "skills": {
+    "backtest": {
+      "commit": "91b26b9e5e9d0be12132ebac39bc93d04fa32f6b",
+      "computedHash": "6f329ec6e3661ab04af66ddef0d90415a19a66ada9a4becc7034a3f5a3187788",
+      "skillPath": ".claude/skills/backtest/SKILL.md",
+      "source": "marketcalls/vectorbt-backtesting-skills",
+      "sourceType": "github"
+    },
+    "optimize": {
+      "commit": "91b26b9e5e9d0be12132ebac39bc93d04fa32f6b",
+      "computedHash": "3b4c6dda74d434eb93e322cac46c4f0df961068355d69f829dd1f770e698a68c",
+      "skillPath": ".claude/skills/optimize/SKILL.md",
+      "source": "marketcalls/vectorbt-backtesting-skills",
+      "sourceType": "github"
+    },
+    "quick-stats": {
+      "commit": "91b26b9e5e9d0be12132ebac39bc93d04fa32f6b",
+      "computedHash": "b9dce1a239841a316f580de3a6329e01d88a1730f304569f6ec6c051094e0309",
+      "skillPath": ".claude/skills/quick-stats/SKILL.md",
+      "source": "marketcalls/vectorbt-backtesting-skills",
+      "sourceType": "github"
+    },
+    "setup": {
+      "commit": "91b26b9e5e9d0be12132ebac39bc93d04fa32f6b",
+      "computedHash": "10ea660e4d1daef0efc8da547ff7f7adfd937acf74b62768e6e95383c17ec510",
+      "skillPath": ".claude/skills/setup/SKILL.md",
+      "source": "marketcalls/vectorbt-backtesting-skills",
+      "sourceType": "github"
+    },
+    "strategy-compare": {
+      "commit": "91b26b9e5e9d0be12132ebac39bc93d04fa32f6b",
+      "computedHash": "9dd820c76e613d3657e84a18a19594e793ac28c1704cba705d6045f5092fe81f",
+      "skillPath": ".claude/skills/strategy-compare/SKILL.md",
+      "source": "marketcalls/vectorbt-backtesting-skills",
+      "sourceType": "github"
+    },
+    "vectorbt-expert": {
+      "commit": "91b26b9e5e9d0be12132ebac39bc93d04fa32f6b",
+      "computedHash": "c790bcbfb5899a9234aef415bcc341cc056fdfd134e5ae59aadb72cce614446a",
+      "skillPath": ".claude/skills/vectorbt-expert/SKILL.md",
+      "source": "marketcalls/vectorbt-backtesting-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,162 @@
+venopenalgo
+.venv/
+.env
+openalgo.db
+*.db-shm
+*.db-wal
+*.db-journal
+.env
+.flaskenv
+*.pyc
+__pycache__/
+instance/
+.DS_Store
+Thumbs.db
+.vscode/
+.superpowers/
+.idea/
+.claude/settings.local.json
+.python-version
+config.ini
+.venvv
+.cloudflared/*.json
+
+#DB Files, CSV Files and Log/Tmp Files
+
+# Temporary/debug files
+tmp/
+
+# Numba/LLVMLITE cache directories (auto-created on Linux)
+.numba_cache/
+.llvm_tmp/
+
+*.egg-info/
+*.db
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.log
+*.jsonl
+*.tmp
+checkpoint.txt
+checkpoints.json
+log/ws_proxy_stats.json
+log/test/
+
+
+# Strategy encryption key
+db/strategy_encryption.key
+
+# The agent's own secret key (database/agent_vault.py)
+db/agent-vault/
+
+# Chat attachments and the media Agent connectors made (services/agent/media_store.py)
+db/attachments/
+
+# DB backup files (created by upgrade/rotate_pepper.py and other migrations)
+db/backups/
+
+# Agent bots' work folders and their homes (services/agent/commands/settings.py)
+db/agent_workspaces/
+
+# The newest release already announced to the alert channels (services/update_check)
+db/update_check.json
+
+# CSV Files (except specific data files)
+*.csv
+!symbols.csv
+!all_symbols.csv
+!data/qtyfreeze.csv
+!docs/migration/*.csv
+!test/fixtures/backtest/*.csv
+
+# Environments 
+.env 
+.venv 
+env/ 
+venv/ 
+ENV/ 
+env.bak/ 
+venv.bak/ 
+
+# Node modules (all directories)
+node_modules/
+**/node_modules/
+
+# Build output
+dist/
+build/
+.next/
+out/
+
+# Frontend specific
+# Pre-compressed asset variants are NOT committed. Gzip output cannot be
+# deflated or delta-compressed by git, and Vite's content-hashed filenames make
+# every rebuild a brand new blob, so committing these grew to two thirds of the
+# repository history. utils/precompress_assets.py regenerates them at startup.
+frontend/dist/**/*.gz
+frontend/dist/**/*.br
+frontend/dist/**/*.gz.tmp
+
+# frontend/dist/ is built by CI/CD pipeline
+frontend/dist/
+frontend/.cache/
+*.local
+
+# Tailwind CSS output
+# **/output.css
+
+# npm cache
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+#frontend/dist
+
+# Windows NUL file
+nul
+
+# Personal workspace: your own indicators, research, backtests and notes.
+# Only the readme is tracked -- everything else is yours and stays local.
+# NOTE: gitignore is not a secrecy boundary. `git add -f` bypasses it, and
+# the Docker build copies the repo tree, so workspace/ is excluded in
+# .dockerignore too. Real secrets belong in .env or keys/, never here.
+workspace/**
+!workspace/**/
+!workspace/readme.md
+!workspace/**/readme.md
+
+# Environment files, everywhere and in every variant. Plain `.env` was
+# already covered, but `.env.production` / `.env.bak` / `env.backup` were
+# not -- `.env.local` only escaped by accidentally matching `*.local`.
+# A committed secret must be rotated, not just deleted, so cast wide.
+.env.*
+*.env
+env.backup
+!.sample.env
+!**/.sample.env
+# ...but the negation above must not punch a hole in workspace/, whose
+# promise is that only readmes are tracked. Last matching rule wins.
+workspace/**/.sample.env
+
+# Local Git worktrees created for isolated feature and documentation work.
+.worktrees/
+
+# A literal "~" directory in the repo root. On Windows HOME is often unset, so
+# a library that expands "~/.config/..." itself (litellm caches an auth token
+# there) creates the tilde as a real folder here instead of in the profile.
+# It holds credentials, so it must never be committed.
+/~/
+
+# Broker QA audit run artefacts (docs/audit/qa_audit/broker/). The runner
+# scripts are tracked; what a run produces is not. The .xlsx reports are
+# per-run output, and qa_shapes.json is the response-shape fingerprint the
+# sandbox and live runs hand to each other for the cross-mode parity checks -
+# it is regenerated on every run.
+docs/audit/qa_audit/**/qa_shapes.json
+docs/audit/qa_audit/**/qa_sandbox_*.xlsx
+docs/audit/qa_audit/**/qa_live_*.xlsx
+docs/audit/qa_audit/**/qa_sandbox_*.csv
+docs/audit/qa_audit/**/qa_live_*.csv
+# Excel writes a ~$-prefixed lock file next to any workbook left open.
+docs/audit/qa_audit/**/~$*

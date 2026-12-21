@@ -1,0 +1,41 @@
+# Reviewed check-then-act sites for scripts/gthread_check_then_act.py.
+#
+# Format:  path::qualname::target  # benign|pending <owner>: reason
+#
+# Keyed by file, function and the name or attribute involved, not by line
+# number, so an edit above a site does not invalidate its entry. A reviewed
+# site is reported and never fails the gate. "benign" means safe as written.
+# "pending" means a real race whose fix belongs to the partition named; the
+# entry goes when the fix lands (the gate then reports it as stale).
+# Re-review an entry whenever the function it names changes.
+
+# --- Idempotent lazy initialisation -------------------------------------
+blueprints/admin.py::_get_client_logger::_client_logger  # benign: logging.getLogger returns the same logger to every caller, so a second initialisation changes nothing
+blueprints/python_strategy.py::init_scheduler::SCHEDULER  # benign: called once, at module import, which the import lock serialises
+broker/tradesmart/api/data.py::_websocket_cls::TradeSmartWebSocket  # benign: binds the same class object on every call
+
+# --- Warn-once and log-once flags ----------------------------------------
+# A race costs at most one repeated log line.
+broker/fyers/api/rate_limiter.py::_count_day::_day_warned  # benign: warn-once set, and apply_rate_limit calls _count_day only while holding _lock, so the check and the add are never concurrent
+broker/pocketful/api/data.py::_book_price::_rupee_book_noted  # benign: log-once flag
+services/agent/catalog.py::_litellm::_import_failed  # benign: records a failed optional import; a repeat only repeats the log line
+services/agent/stream.py::_estimate_cost_usd::_cost_lookup_warned  # benign: warn-once flag
+services/agent/tools/base.py::OpenAlgoToolkit._write_audit::_audit_sink_warned  # benign: warn-once flag
+services/strategy_module/broadcast.py::has_subscribers::_subscriber_probe_warned  # benign: warn-once flag
+utils/device_auth/client_ip.py::_unknown::_warned  # benign: warn-once set, one entry per cause; a race repeats one log line, the address returned is the same
+utils/real_threading.py::_needs_marshal::_hub_missing_warned  # benign: warn-once flag
+utils/real_threading.py::_wake_hub::_hub_wake_failed_logged  # benign: log-once flag
+utils/stream_registry.py::thread_budget::_headroom_warned  # benign: warn-once flag
+
+# --- Objects local to one call --------------------------------------------
+broker/kotak/api/data.py::BrokerData.__init__::self.base_url  # benign: set once while the object is being constructed
+services/agent/documents.py::_Text.add::self.left  # benign: each reader object is built inside one documents.read call and never shared
+services/agent/documents.py::_Word.end::self._tables  # benign: each reader object is built inside one documents.read call and never shared
+services/agent/documents.py::_SharedStrings.data::self._length  # benign: each reader object is built inside one documents.read call and never shared
+services/agent/page_reader.py::_TextOf.handle_starttag::self._cells  # benign: each parser is built inside one page_reader.read call and never shared
+services/agent/documents.py::_Sheet.data::self._value_length  # benign: each reader object is built inside one documents.read call and never shared
+utils/logging.py::SensitiveDataFilter.filter::record.exc_text  # benign: each log record belongs to the one call that emits it
+utils/logging.py::SensitiveDataFilter.filter::record.stack_info  # benign: each log record belongs to the one call that emits it
+upgrade/migrate_smtp_simple.py::setup_unicode_output::sys.stdout  # benign: a one-shot command line migration, single threaded
+
+# --- Real races, fixes owned elsewhere --------------------------------------
