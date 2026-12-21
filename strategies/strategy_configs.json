@@ -1,0 +1,270 @@
+{
+  "sbin_supertrend_10_3_20261219223625": {
+    "name": "Sbin supertrend 10 3",
+    "file_path": "strategies\\scripts\\sbin_supertrend_10_3_20261219223625.py",
+    "file_name": "sbin_supertrend_10_3_20261219223625.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-19T22:36:25.377794+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ],
+    "last_modified": "2026-12-19T22:42:03.390789+05:30"
+  },
+  "sbin_ema_10_30_20261219224319": {
+    "name": "Sbin ema 10 30",
+    "file_path": "strategies\\scripts\\sbin_ema_10_30_20261219224319.py",
+    "file_name": "sbin_ema_10_30_20261219224319.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-19T22:43:19.852843+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ],
+    "last_modified": "2026-12-20T06:04:19.817198+05:30"
+  },
+  "shriramfin_keltner_impulse_20261220082552": {
+    "name": "Shriramfin keltner impulse",
+    "file_path": "strategies\\scripts\\shriramfin_keltner_impulse_20261220082552.py",
+    "file_name": "shriramfin_keltner_impulse_20261220082552.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T08:25:52.313868+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "reliance_opening_drive_20261220082633": {
+    "name": "Reliance opening drive",
+    "file_path": "strategies\\scripts\\reliance_opening_drive_20261220082633.py",
+    "file_name": "reliance_opening_drive_20261220082633.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T08:26:33.809493+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "nifty_opening_drive_options_20261220103320": {
+    "name": "Nifty opening drive options",
+    "file_path": "strategies\\scripts\\nifty_opening_drive_options_20261220103320.py",
+    "file_name": "nifty_opening_drive_options_20261220103320.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T10:33:20.955152+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "nifty_supertrend_5m_options_20261220120137": {
+    "name": "Nifty supertrend 5m options",
+    "file_path": "strategies\\scripts\\nifty_supertrend_5m_options_20261220120137.py",
+    "file_name": "nifty_supertrend_5m_options_20261220120137.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T12:01:37.278920+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "nifty_supertrend_15m_options_20261220120217": {
+    "name": "Nifty supertrend 15m options",
+    "file_path": "strategies\\scripts\\nifty_supertrend_15m_options_20261220120217.py",
+    "file_name": "nifty_supertrend_15m_options_20261220120217.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T12:02:17.243310+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "nifty_supertrend_3m_options_20261220132420": {
+    "name": "Nifty supertrend 3m options",
+    "file_path": "strategies\\scripts\\nifty_supertrend_3m_options_20261220132420.py",
+    "file_name": "nifty_supertrend_3m_options_20261220132420.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T13:24:20.873025+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "nse_momentum_basket_15m_20261220161956": {
+    "name": "Nse momentum basket 15m",
+    "file_path": "strategies\\scripts\\nse_momentum_basket_15m_20261220161956.py",
+    "file_name": "nse_momentum_basket_15m_20261220161956.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T16:19:56.704334+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "midcpnifty_supertrend_15m_options_20261220182908": {
+    "name": "Midcpnifty supertrend 15m options",
+    "file_path": "strategies\\scripts\\midcpnifty_supertrend_15m_options_20261220182908.py",
+    "file_name": "midcpnifty_supertrend_15m_options_20261220182908.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T18:29:08.184205+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "midcpnifty_supertrend_1h_options_20261220185241": {
+    "name": "Midcpnifty supertrend 1h options",
+    "file_path": "strategies\\scripts\\midcpnifty_supertrend_1h_options_20261220185241.py",
+    "file_name": "midcpnifty_supertrend_1h_options_20261220185241.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T18:52:41.127162+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "midcpnifty_supertrend_5m_options_20261220190158": {
+    "name": "Midcpnifty supertrend 5m options",
+    "file_path": "strategies\\scripts\\midcpnifty_supertrend_5m_options_20261220190158.py",
+    "file_name": "midcpnifty_supertrend_5m_options_20261220190158.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T19:01:58.966488+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "banknifty_donchian_1h_options_20261220202340": {
+    "name": "Banknifty donchian 1h options",
+    "file_path": "strategies\\scripts\\banknifty_donchian_1h_options_20261220202340.py",
+    "file_name": "banknifty_donchian_1h_options_20261220202340.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T20:23:40.969700+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  },
+  "banknifty_supertrend_10m_options_20261220203142": {
+    "name": "Banknifty supertrend 10m options",
+    "file_path": "strategies\\scripts\\banknifty_supertrend_10m_options_20261220203142.py",
+    "file_name": "banknifty_supertrend_10m_options_20261220203142.py",
+    "exchange": "NSE",
+    "is_running": false,
+    "is_scheduled": true,
+    "created_at": "2026-12-20T20:31:42.802967+05:30",
+    "user_id": "admin",
+    "schedule_start": "09:00",
+    "schedule_stop": "16:00",
+    "schedule_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ]
+  }
+}
